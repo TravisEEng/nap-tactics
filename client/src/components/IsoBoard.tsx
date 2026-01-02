@@ -13,8 +13,14 @@ type Props = {
   units: Unit[];
   selectedUnitId: string | null;
   reachable: Pos[];
+  attackableUnits?: Unit[];
+  attackRangeTiles?: Pos[];
+  bayonetRangeTiles?: Pos[];
+  hoveredUnitId?: string | null;
   onTileClick: (pos: Pos) => void;
   onUnitClick: (unitId: string) => void;
+  onUnitHover?: (unitId: string | null) => void;
+  shotFeedback?: { targetId: string; result: "hit" | "miss" } | null;
 };
 
 export function IsoBoard({
@@ -22,8 +28,14 @@ export function IsoBoard({
   units,
   selectedUnitId,
   reachable = [],
+  attackableUnits = [],
+  attackRangeTiles = [],
+  bayonetRangeTiles = [],
+  hoveredUnitId = null,
   onTileClick,
   onUnitClick,
+  onUnitHover,
+  shotFeedback,
 }: Props) {
   // board bounds for centering
   const corners = [
@@ -45,6 +57,11 @@ export function IsoBoard({
 
   // quick lookup for reachable tiles
   const reachableSet = new Set(reachable.map((p) => `${p.x},${p.y}`));
+  const attackableSet = new Set(attackableUnits.map((u) => u.id));
+  const attackRangeSet = new Set(attackRangeTiles.map((p) => `${p.x},${p.y}`));
+  const bayonetRangeSet = new Set(bayonetRangeTiles.map((p) => `${p.x},${p.y}`));
+  const flashTargetId = shotFeedback?.targetId ?? null;
+  const flashResult = shotFeedback?.result ?? null;
 
   return (
     <div style={{ width: "100%", height: "100%", touchAction: "manipulation" }}>
@@ -62,6 +79,8 @@ export function IsoBoard({
 
             const key = `${x},${y}`;
             const isReachable = reachableSet.has(key);
+            const isAttackRange = attackRangeSet.has(key);
+            const isBayonetRange = bayonetRangeSet.has(key);
 
             return (
               <polygon
@@ -72,11 +91,19 @@ export function IsoBoard({
                 fill={
                   isReachable
                     ? "rgba(80, 200, 255, 0.20)"
+                    : isAttackRange
+                    ? "rgba(255, 150, 50, 0.15)"
+                    : isBayonetRange
+                    ? "rgba(255, 100, 100, 0.15)"
                     : "rgba(255,255,255,0.06)"
                 }
                 stroke={
                   isReachable
                     ? "rgba(80, 200, 255, 0.85)"
+                    : isAttackRange
+                    ? "rgba(255, 150, 50, 0.7)"
+                    : isBayonetRange
+                    ? "rgba(255, 100, 100, 0.7)"
                     : "rgba(255,255,255,0.25)"
                 }
                 strokeWidth={1}
@@ -95,6 +122,9 @@ export function IsoBoard({
             const cy = p.y + offsetY;
 
             const isSelected = u.id === selectedUnitId;
+            const isAttackable = attackableSet.has(u.id);
+            const isHovered = u.id === hoveredUnitId;
+            const isPanicking = u.panicState !== "none";
 
             const imgX = cx - SPRITE_RENDER / 2;
             const imgY = cy - SPRITE_RENDER + FEET_NUDGE;
@@ -106,8 +136,49 @@ export function IsoBoard({
                   e.stopPropagation(); // clicking unit shouldn't click tile
                   onUnitClick(u.id);
                 }}
+                onMouseEnter={() => onUnitHover?.(u.id)}
+                onMouseLeave={() => onUnitHover?.(null)}
                 style={{ cursor: "pointer" }}
               >
+                {/* hover highlight for attackable enemies */}
+                {isHovered && isAttackable && !isSelected && (
+                  <ellipse
+                    cx={cx}
+                    cy={cy + 6}
+                    rx={SHADOW_W * 0.8}
+                    ry={SHADOW_H * 0.8}
+                    fill="rgba(255, 200, 100, 0.25)"
+                    stroke="rgba(255, 200, 100, 1)"
+                    strokeWidth={2}
+                  />
+                )}
+                {/* attackable ring */}
+                {isAttackable && !isSelected && (
+                  <ellipse
+                    cx={cx}
+                    cy={cy + 6}
+                    rx={SHADOW_W * 0.7}
+                    ry={SHADOW_H * 0.7}
+                    fill="rgba(255, 100, 100, 0.15)"
+                    stroke="rgba(255, 100, 100, 0.8)"
+                    strokeWidth={1.5}
+                  />
+                )}
+
+                {/* panic indicator */}
+                {isPanicking && (
+                  <ellipse
+                    cx={cx}
+                    cy={cy + 6}
+                    rx={SHADOW_W * 0.75}
+                    ry={SHADOW_H * 0.75}
+                    fill="rgba(255, 0, 0, 0.2)"
+                    stroke="rgba(255, 0, 0, 0.9)"
+                    strokeWidth={2}
+                    strokeDasharray="4,4"
+                  />
+                )}
+
                 {/* selection ring */}
                 {isSelected && (
                   <ellipse
@@ -129,6 +200,24 @@ export function IsoBoard({
                   ry={SHADOW_H / 2}
                   fill="rgba(0,0,0,0.35)"
                 />
+
+                {/* hit/miss flash overlay */}
+                {u.id === flashTargetId && flashResult === "hit" && (
+                  <polygon
+                    points={tilePolygonPoints(cx, cy)}
+                    fill="rgba(255,0,0,0.75)"
+                    stroke="rgba(255,0,0,0.9)"
+                    strokeWidth={2}
+                  />
+                )}
+                {u.id === flashTargetId && flashResult === "miss" && (
+                  <polygon
+                    points={tilePolygonPoints(cx, cy)}
+                    fill="rgba(255,255,0,0.75)"
+                    stroke="rgba(255,255,0,0.9)"
+                    strokeWidth={2}
+                  />
+                )}
 
                 {/* sprite */}
                 <image
