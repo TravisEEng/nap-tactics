@@ -1,4 +1,4 @@
-import type { Unit } from "../game/units";
+import type { Unit } from "../engine";
 
 type Props = {
   selectedUnitId: string | null;

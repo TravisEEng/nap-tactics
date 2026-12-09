@@ -1,11 +1,17 @@
-import type { Unit } from "../game/units";
+import type { Unit } from "../engine";
+
+export type ActionMode = "none" | "shoot" | "bayonet";
 
 type Props = {
   unit: Unit | null;
-  actionMode?: "none" | "shoot" | "bayonet";
-  onActionModeChange?: (mode: "none" | "shoot" | "bayonet") => void;
+  actionMode?: ActionMode;
+  onActionModeChange?: (mode: ActionMode) => void;
   attackableUnits?: Unit[];
   canAct?: boolean;
+  /** Whether this unit has the ability (ammo is checked separately). */
+  canShoot?: boolean;
+  canBayonet?: boolean;
+  onHold?: () => void;
 };
 
 export function UnitCard({
@@ -14,6 +20,9 @@ export function UnitCard({
   onActionModeChange,
   attackableUnits = [],
   canAct = false,
+  canShoot = false,
+  canBayonet = false,
+  onHold,
 }: Props) {
   if (!unit) {
     return (
@@ -119,7 +128,7 @@ export function UnitCard({
         </div>
       </div>
 
-      {canAct && unit.type === "infantry" && (
+      {canAct && (
         <div
           style={{
             marginTop: 16,
@@ -131,7 +140,7 @@ export function UnitCard({
         >
           <div style={{ marginBottom: 8, fontWeight: 600 }}>Actions</div>
           <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-            {unit.ammo > 0 && (
+            {canShoot && unit.ammo > 0 && (
               <button
                 onClick={() => onActionModeChange?.("shoot")}
                 style={{
@@ -148,21 +157,40 @@ export function UnitCard({
                 Shoot
               </button>
             )}
-            <button
-              onClick={() => onActionModeChange?.("bayonet")}
-              style={{
-                padding: "6px 12px",
-                fontSize: 12,
-                background: actionMode === "bayonet" ? "#F44336" : "rgba(244, 67, 54, 0.3)",
-                color: "white",
-                border: actionMode === "bayonet" ? "2px solid #F44336" : "1px solid rgba(244, 67, 54, 0.5)",
-                borderRadius: 4,
-                cursor: "pointer",
-                fontWeight: actionMode === "bayonet" ? 600 : 400,
-              }}
-            >
-              Bayonet
-            </button>
+            {canBayonet && (
+              <button
+                onClick={() => onActionModeChange?.("bayonet")}
+                style={{
+                  padding: "6px 12px",
+                  fontSize: 12,
+                  background: actionMode === "bayonet" ? "#F44336" : "rgba(244, 67, 54, 0.3)",
+                  color: "white",
+                  border: actionMode === "bayonet" ? "2px solid #F44336" : "1px solid rgba(244, 67, 54, 0.5)",
+                  borderRadius: 4,
+                  cursor: "pointer",
+                  fontWeight: actionMode === "bayonet" ? 600 : 400,
+                }}
+              >
+                Bayonet
+              </button>
+            )}
+            {onHold && actionMode === "none" && (
+              <button
+                onClick={onHold}
+                title="Use this unit's action without moving or attacking"
+                style={{
+                  padding: "6px 12px",
+                  fontSize: 12,
+                  background: "rgba(255,255,255,0.1)",
+                  color: "white",
+                  border: "1px solid rgba(255,255,255,0.3)",
+                  borderRadius: 4,
+                  cursor: "pointer",
+                }}
+              >
+                Hold
+              </button>
+            )}
             {actionMode !== "none" && (
               <button
                 onClick={() => onActionModeChange?.("none")}
@@ -187,7 +215,7 @@ export function UnitCard({
           )}
           {actionMode === "bayonet" && (
             <div style={{ fontSize: 11, opacity: 0.8, marginTop: 8 }}>
-              Click an enemy within 2 squares to bayonet charge
+              Click a highlighted enemy to charge with the bayonet
             </div>
           )}
           {attackableUnits.length === 0 && actionMode === "none" && (

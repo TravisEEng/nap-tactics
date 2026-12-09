@@ -75,6 +75,21 @@ export function generateUnitName(
   return namePool[Math.floor(Math.random() * namePool.length)];
 }
 
+/** `count` distinct names for one side (repeats only if the pool runs out). */
+export function pickUnitNames(
+  faction: Faction,
+  unitType: "infantry" | "cavalry" | "artillery",
+  count: number,
+): string[] {
+  const pool = [...(faction === "A" ? FACTION_A_NAMES[unitType] : FACTION_B_NAMES[unitType])];
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    if (pool.length === 0) out.push(generateUnitName(faction, unitType));
+    else out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  }
+  return out;
+}
+
 export function getFactionDisplayName(faction: Faction): string {
   return faction === "A" ? "Imperium Romanum" : "Royaume de France";
 }

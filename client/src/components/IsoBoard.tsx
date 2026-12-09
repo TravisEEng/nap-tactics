@@ -1,6 +1,6 @@
 import { TILE_W, TILE_H, gridToIso, tilePolygonPoints } from "../game/iso";
-import type { Unit } from "../game/units";
-import type { Pos } from "../game/grid";
+import type { Pos, Unit } from "../engine";
+import { spriteFor } from "../game/sprites";
 
 const SPRITE_RENDER = 64; // render size on screen
 const FEET_NUDGE = 10; // pushes sprite down so "feet" sit on tile
@@ -221,7 +221,7 @@ export function IsoBoard({
 
                 {/* sprite */}
                 <image
-                  href={u.spriteUrl}
+                  href={spriteFor(u)}
                   x={imgX}
                   y={imgY}
                   width={SPRITE_RENDER}

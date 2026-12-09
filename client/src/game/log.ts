@@ -48,13 +48,14 @@ class FlavorTextSystem<T extends Record<string, FlavorTextGenerator[]>> {
 }
 
 // Movement flavor text variants
-const MOVEMENT_VARIANTS = {
+type MoveLine = (name: string, steps: number) => string;
+const MOVEMENT_VARIANTS: Record<"infantry" | "cavalry" | "artillery", MoveLine[]> = {
   infantry: [
     (name: string, steps: number) =>
       `${name} advances forward ${steps} step${steps !== 1 ? "s" : ""}`,
     (name: string, steps: number) =>
       `${name} marches ${steps} tile${steps !== 1 ? "s" : ""} forward`,
-    (name: string, steps: number) => `${name} moves into position`,
+    (name) => `${name} moves into position`,
     (name: string, steps: number) =>
       `${name} advances ${steps} step${steps !== 1 ? "s" : ""}`,
     (name: string, steps: number) =>
@@ -69,7 +70,7 @@ const MOVEMENT_VARIANTS = {
       `${name} charges forward ${steps} step${steps !== 1 ? "s" : ""}`,
     (name: string, steps: number) =>
       `${name} gallops ${steps} tile${steps !== 1 ? "s" : ""} ahead`,
-    (name: string, steps: number) => `${name} rides into position`,
+    (name) => `${name} rides into position`,
     (name: string, steps: number) =>
       `${name} advances ${steps} step${steps !== 1 ? "s" : ""} on horseback`,
   ],

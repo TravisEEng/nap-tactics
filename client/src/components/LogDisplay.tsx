@@ -1,5 +1,5 @@
 import type { LogEntry } from "../game/log";
-import type { Unit } from "../game/units";
+import type { Unit } from "../engine";
 import { useMemo } from "react";
 
 type Props = {
