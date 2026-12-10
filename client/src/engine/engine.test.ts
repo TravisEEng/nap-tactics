@@ -8,6 +8,8 @@ import {
   boardFromMap,
   chooseAiPlan,
   createBattle,
+  getDef,
+  hasLineOfSight,
   reachableTiles,
   squadCost,
   validateDeployment,
@@ -231,8 +233,8 @@ describe("attacks, facing and blocking", () => {
     const side = run(battle([place("light_melee", 4, 3)], [place("heavy_melee", 3, 3, "N")]), act("A1", 3, 3));
     const f = front.events.find((e) => e.type === "attacked");
     const sd = side.events.find((e) => e.type === "attacked");
-    expect(f?.type === "attacked" && f.blockChance).toBe(60);
-    expect(sd?.type === "attacked" && sd.blockChance).toBe(30);
+    expect(f?.type === "attacked" && f.blockChance).toBe(getDef("heavy_melee").blockFront);
+    expect(sd?.type === "attacked" && sd.blockChance).toBe(getDef("heavy_melee").blockSide);
   });
 
   it("frontal blocks happen at roughly the stated rate", () => {
@@ -243,8 +245,9 @@ describe("attacks, facing and blocking", () => {
       const e = r.events.find((x) => x.type === "attacked");
       if (e?.type === "attacked" && e.blocked) blocked++;
     }
-    expect(blocked / N).toBeGreaterThan(0.5);
-    expect(blocked / N).toBeLessThan(0.7);
+    const stated = getDef("heavy_melee").blockFront / 100;
+    expect(blocked / N).toBeGreaterThan(stated - 0.1);
+    expect(blocked / N).toBeLessThan(stated + 0.1);
   });
 
   it("enforces attack range, including minimum range", () => {
@@ -288,6 +291,52 @@ describe("attacks, facing and blocking", () => {
 });
 
 // ---------- victory and determinism ----------
+
+describe("line of sight", () => {
+  const row = (r: string) => board([r, "0000000", "0000000"]);
+
+  it("a 2-high rock between flat tiles blocks a shot", () => {
+    const b = board(["0000000", "0000000", "0000000", "0#00000", "0000000", "0000000", "0000000"]);
+    const s = battle([place("ranged", 0, 3, "E"), place("light_melee", 0, 0)], [place("light_melee", 3, 3, "W")], b);
+    expect(rejected(s, act("A1", 3, 3, "shoot"))).toBe("no_line_of_sight");
+  });
+
+  it("a 1-high bump on flat ground does not block", () => {
+    expect(hasLineOfSight(row("0100000"), { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(true);
+  });
+
+  it("high ground sees over a rock that blocks from below", () => {
+    const b = row("2#00000");
+    expect(hasLineOfSight(b, { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(true);
+    const low = row("0#00000");
+    expect(hasLineOfSight(low, { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(false);
+  });
+
+  it("is symmetric", () => {
+    const b = board(["0000000", "00#0000", "0000000", "0000000"]);
+    for (const [a, c] of [
+      [{ x: 0, y: 0 }, { x: 4, y: 2 }],
+      [{ x: 0, y: 2 }, { x: 4, y: 1 }],
+      [{ x: 1, y: 0 }, { x: 3, y: 3 }],
+    ])
+      expect(hasLineOfSight(b, a, c)).toBe(hasLineOfSight(b, c, a));
+  });
+
+  it("a diagonal grazing one corner is not blocked; through the tile is", () => {
+    const corner = board(["0#00", "0000", "0000"]);
+    expect(hasLineOfSight(corner, { x: 0, y: 0 }, { x: 2, y: 2 })).toBe(true);
+    const through = board(["0000", "0#00", "0000"]);
+    expect(hasLineOfSight(through, { x: 0, y: 0 }, { x: 2, y: 2 })).toBe(false);
+  });
+
+  it("heals ignore line of sight", () => {
+    const b = board(["0000000", "0000000", "0000000", "0#00000", "0000000", "0000000", "0000000"]);
+    let s = battle([place("support", 0, 3), place("light_melee", 2, 3)], [place("light_melee", 6, 6, "N")], b);
+    s = { ...s, units: s.units.map((u) => (u.id === "A2" ? { ...u, hp: 30 } : u)) };
+    const { state } = run(s, act("A1", 2, 3, "mend"));
+    expect(unit(state, "A2").hp).toBe(60);
+  });
+});
 
 describe("victory and determinism", () => {
   it("eliminating the last enemy ends the match", () => {

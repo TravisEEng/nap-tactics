@@ -14,13 +14,15 @@ import { getDef, type AbilityDef } from "./unitDefs";
 
 const KILL_BONUS = 25;
 const HEAL_WEIGHT = 0.8;
-const THREAT_WEIGHT = 0.6;
+const THREAT_WEIGHT = 0.3;
+/** Share of a unit's cost added to the threat when it would likely die. */
+const LETHAL_WEIGHT = 0.5;
 const APPROACH_WEIGHT = 2;
 const HIGH_GROUND_WEIGHT = 1.5;
 const IDLE_RECOVERY_PENALTY = 3;
 const FACE_ENEMY_BONUS = 0.5;
 /** Approach pressure grows over the match so standoffs resolve. */
-const AGGRESSION_PER_TURN = 1 / 40;
+const AGGRESSION_PER_TURN = 0.08;
 
 type Plan = { score: number; commands: Command[] };
 
@@ -152,7 +154,7 @@ function threatPenalty(state: GameState, unit: Unit): number {
     .sort((a, b) => b - a)
     .slice(0, activations)
     .reduce((sum, x) => sum + x, 0);
-  const lethalPenalty = threat >= unit.hp ? getDef(unit.defId).cost : 0;
+  const lethalPenalty = threat >= unit.hp ? getDef(unit.defId).cost * LETHAL_WEIGHT : 0;
   return threat * THREAT_WEIGHT + lethalPenalty;
 }
 

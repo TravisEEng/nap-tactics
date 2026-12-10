@@ -7,3 +7,4 @@ export * from "./rules";
 export * from "./grid";
 export * from "./squad";
 export * from "./maps";
+export * from "./sim";

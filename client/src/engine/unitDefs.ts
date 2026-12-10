@@ -61,8 +61,8 @@ export const UNIT_DEFS: Record<string, UnitDef> = {
     jump: 1,
     recovery: 1,
     cost: 10,
-    blockFront: 30,
-    blockSide: 15,
+    blockFront: 35,
+    blockSide: 20,
     abilities: [strike(20)],
   },
   heavy_melee: {
@@ -75,8 +75,8 @@ export const UNIT_DEFS: Record<string, UnitDef> = {
     jump: 1,
     recovery: 2,
     cost: 20,
-    blockFront: 60,
-    blockSide: 30,
+    blockFront: 50,
+    blockSide: 25,
     abilities: [strike(30)],
   },
   ranged: {
@@ -103,8 +103,8 @@ export const UNIT_DEFS: Record<string, UnitDef> = {
     jump: 1,
     recovery: 3,
     cost: 25,
-    blockFront: 10,
-    blockSide: 5,
+    blockFront: 25,
+    blockSide: 10,
     abilities: [shoot(45, 6, 2)],
   },
   skirmisher: {

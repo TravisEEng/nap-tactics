@@ -17,52 +17,11 @@ Date: 2026-12-10
 
 The old UI (`App.tsx`, `components/`, `game/`) was built around shoot, bayonet and panic, so it was rewritten too. The old code stays in git history (commit `2e70369`).
 
-**Parked**: the FastAPI server (`server/main.py`) and `client/src/api/multiplayer.ts`. They speak the old rules. Online play is out of scope, so the client no longer calls them.
+**Parked**: the FastAPI server (now `archive/fastapi-server/main.py`) and `client/src/api/multiplayer.ts` (deleted). They speak the old rules. Online play is out of scope, so the client no longer calls them.
 
 ## Rules as implemented
 
-**Board**
-- Square grid, configurable size (default 11×11).
-- Each tile has a height (0–4) and terrain: `ground`, or impassable `water` or `rock`.
-
-**Turns**
-- Players alternate. On your turn you activate ONE ready unit, or pass.
-- An activation is: move at most once and use one ability at most once, in either order, both optional.
-- The activation ends when you choose a final facing.
-- You can't pass while an activation is open.
-- If a player has no ready unit, their turn is passed automatically.
-
-**Recovery** (exact timing)
-- When a unit ends its activation, `recovery = def.recovery`.
-- At the end of each of its owner's turns, every *other* unit of that player with `recovery > 0` loses 1.
-- A unit is ready when `recovery === 0`. So a unit with recovery R sits out exactly R of its owner's next turns.
-- Example with R=2: acts on own turn 1, sits out own turns 2 and 3, can act on own turn 4.
-- Passing still ends a turn, so recovery still ticks down.
-
-**Movement**
-- Breadth-first search over 4-way steps, up to `move` steps.
-- A step is legal if the tile is on the board, passable, not an enemy unit, and the height difference is ≤ the unit's `jump`.
-- Allies can be walked through, but you can't stop on an occupied tile.
-
-**Attacks**
-- Manhattan range from `minRange` to `range`.
-- Melee (range 1) also requires a height difference ≤ 1.
-- Height modifier: +10% damage per level above the target, −10% per level below, capped at ±30%.
-
-**Facing and blocking**
-- The attack direction is taken from the vector defender → attacker, compared with the defender's facing:
-  - **Front:** the dot product is greater than the absolute cross product.
-  - **Rear:** the negative dot product is greater than the absolute cross product.
-  - **Side:** anything else. Exact diagonals count as side.
-- Block chance is `blockFront` or `blockSide` from the unit def. Rear is always 0.
-- A block cancels all damage. Rolls use the seeded random number generator, so they're deterministic.
-
-**Healing**: the Support's Mend heals an ally (or itself) in range, up to max HP.
-
-**Death and victory**
-- A unit at 0 HP is removed.
-- A player with no units loses.
-- If the turn limit is reached (default 300), the match is a draw.
+Moved to `spec.md`, which is kept current.
 
 ## Phases (each playable or testable before the next)
 
@@ -78,5 +37,5 @@ The old UI (`App.tsx`, `components/`, `game/`) was built around shoot, bayonet a
 - **Heavy Ranged has a minimum range of 2.** It gives the artillery a weakness flankers can exploit.
 - **Deployment zone is the 4 rows nearest your edge** (`deployDepth`). Units deployed across the whole half start in melee range on turn 1. Configurable.
 - **Skirmisher jump is 2**; every other unit's is 1. Mobility is its identity.
-- **No line of sight yet.** Ranged attacks can shoot over anything. That's the first thing to revisit after play-testing.
+- **Line of sight** was added after the first play-test (see `spec.md`).
 - **Hot-seat deployment is sequential:** Player B sees A's layout, and A moves first to balance that.

@@ -1,6 +1,6 @@
 // Read-only rule queries shared by the engine, the UI and the AI.
 
-import { FACING_VECTOR, dist, heightAt, isPassable, neighbors, posKey } from "./grid";
+import { FACING_VECTOR, dist, hasLineOfSight, heightAt, isPassable, neighbors, posKey } from "./grid";
 import type { AttackDirection, GameState, Pos, Unit } from "./types";
 import { getAbility, getDef, type AbilityDef } from "./unitDefs";
 
@@ -77,6 +77,7 @@ export function targetError(
   const victim = equalsUnit(unit, target) ? unit : unitAt(state, target);
   if (!victim) return "no_target";
   if (ability.effect === "damage" && victim.team === unit.team) return "invalid_target";
+  if (ability.effect === "damage" && !hasLineOfSight(state.board, from, target)) return "no_line_of_sight";
   if (ability.effect === "heal") {
     if (victim.team !== unit.team) return "invalid_target";
     if (victim.hp >= getDef(victim.defId).maxHp) return "target_full_hp";

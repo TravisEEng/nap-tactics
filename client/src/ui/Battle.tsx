@@ -4,6 +4,7 @@ import {
   UNIT_ORDER,
   abilityRangeTiles,
   abilityTargets,
+  targetError,
   applyCommand,
   canActivate,
   chooseAiPlan,
@@ -55,6 +56,7 @@ const REASON_TEXT: Record<string, string> = {
   tile_unreachable: "Can't reach that tile.",
   out_of_range: "Target out of range.",
   height_blocks_melee: "Too big a height difference for melee.",
+  no_line_of_sight: "No line of sight: terrain is in the way.",
   target_full_hp: "That unit is already at full health.",
   not_your_turn: "Not your turn.",
 };
@@ -92,6 +94,14 @@ export function Battle({ setup, controllers: initialControllers, onRematch, onNe
     [actor, ability, humanTurn, game],
   );
   const targetKeys = new Set(targets.map(posKey));
+  // Enemies in range that terrain hides: shown greyed so the player sees why they can't shoot.
+  const blockedKeys = useMemo(() => {
+    const out = new Set<string>();
+    if (!actor || !ability || !humanTurn || game.activation?.acted || ability.effect !== "damage") return out;
+    for (const u of game.units)
+      if (targetError(game, actor, ability, actor, u) === "no_line_of_sight") out.add(posKey(u));
+    return out;
+  }, [actor, ability, humanTurn, game]);
 
   const highlights = useMemo(() => {
     const m = new Map<string, Highlight>();
@@ -99,9 +109,10 @@ export function Battle({ setup, controllers: initialControllers, onRematch, onNe
     if (ability && !game.activation?.acted) for (const p of abilityRangeTiles(game, ability, actor)) m.set(posKey(p), "range");
     for (const k of moveTiles.keys()) m.set(k, "move");
     for (const p of targets) m.set(posKey(p), ability?.effect === "heal" ? "heal" : "target");
+    for (const k of blockedKeys) m.set(k, "blocked");
     if (pending) m.set(posKey(pending), "pending");
     return m;
-  }, [actor, humanTurn, choosingFacing, ability, game, moveTiles, targets, pending]);
+  }, [actor, humanTurn, choosingFacing, ability, game, moveTiles, targets, blockedKeys, pending]);
 
   // ---------- applying commands ----------
 
@@ -212,6 +223,11 @@ export function Battle({ setup, controllers: initialControllers, onRematch, onNe
       }
       if (targetKeys.has(key)) {
         setPending(p);
+        return;
+      }
+      if (blockedKeys.has(key)) {
+        setPending(null);
+        setNotice(REASON_TEXT.no_line_of_sight);
         return;
       }
       if (moveTiles.has(key)) {

@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
+    "sim": "SIM=1 vitest run balance --silent=false",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

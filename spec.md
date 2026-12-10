@@ -1,94 +1,81 @@
-# Nap Tactics — Spec and Change Log
+# Nap Tactics: current rules
 
-Date: 2025-12-28
+Last updated: 2026-12-10. This file describes the game as it is built today. The numbers live in code (`client/src/engine/unitDefs.ts`, `maps.ts`, `squad.ts`), and if this file and the code disagree, the code is right and this file needs fixing. Plans: `docs/roadmap.md`.
 
-This document tracks implemented features, recent changes, design notes, and known issues. Use this as the single source of truth for the current behavior and a checklist for follow-ups.
+The prototype is deliberately generic: six placeholder units, no theme, local play only (hot-seat or vs AI).
 
-## Summary of Key Features
+## Match flow
 
-- Turn-based tactics engine with two players (A and B).
-- Panic behavior: units can enter `retreating` or `panic_fire` states and are auto-processed during the active player's panic phase.
-- Dumb AI (toggleable) for Team B — simple movement, shooting when in range, bayonet when out of ammo.
-- Bayonet charge and melee resolution with retreat and panic consequences.
-- Modular flavor text system for combat/movement logs with random variants; easy to add new variants.
-- Visual feedback: attack/movement ranges, selection rings, hit/miss tile flashes.
+1. **Squad**: each player buys units with a 100-point budget. Duplicates are allowed; there is no size limit.
+2. **Deployment**: each player places every unit within the 4 rows nearest their edge, on passable empty tiles, and sets each unit's starting facing. In hot-seat, Red deploys after seeing Blue's layout, and Blue moves first.
+3. **Battle**: players alternate turns until one side has no units left. At 300 total turns the match is a draw.
 
-## Recent UX/Behavior Changes (Dec 2025)
+## Board
 
-1. Combat pacing and logs
-   - Shooting sequence now plays over 2 seconds:
-     1. "X fires at Y" is logged immediately.
-     2. After ~1s the result (hit/miss) is revealed and shown in the log.
-     3. After another ~1s the damage/morale effects are applied and morale-change log is appended.
-   - The attack/movement range overlay (reachable/attackRange tiles) is cleared immediately when a shot is initiated so the visual grid disappears faster than the log sequence.
-   - Shot impact overlay (red/yellow flash) appears at the moment the hit/miss is revealed and is cleared shortly after the final morale log.
+- Square grid, 11×11 on every current map, drawn isometrically.
+- Each tile has a height (0–4) and a terrain: ground, water (impassable) or rock (impassable, height 2).
+- Maps: Crossroads, River Ford, Open Field, The Hill.
 
-2. Panic handling
-   - Panic-phase processing is batched per active player to avoid cross-team soft-locks.
-   - Morale recovery chance computed from unit morale + nearby friend/enemy modifiers; minimum and maximum pass-chances are clamped.
-   - Small morale increment on failed panic checks to prevent perpetual panic loops.
+## Turns
 
-3. Turn UI
-   - `remainingUnits` (display count) shows only the current player's alive, unacted units.
-   - Current player is shown in the top UI badge.
+- On your turn you activate **one** ready unit, or pass.
+- An activation: move at most once and act at most once, in either order, both optional. It ends when you pick the unit's final facing.
+- You can't pass with an activation open.
+- If you have no ready unit, your turn is passed automatically.
 
-4. Logging system
-   - `client/src/game/log.ts` contains a `FlavorTextSystem` that stores multiple generator variants per category.
-   - Exported helper `addFlavorVariant(category, generator)` allows adding new log variants at runtime or from other modules.
+## Recovery
 
-## Files Touched
+- When a unit ends its activation, its recovery is set to its Recovery value R.
+- At the end of each of its owner's turns, every *other* unit of that player with recovery above 0 loses 1. Passing counts as a turn.
+- A unit is ready at 0. So a unit sits out exactly R of its owner's following turns. Example: R=2 acts on your turn 1, sits out turns 2 and 3, acts again on turn 4.
 
-- `client/src/App.tsx`
-  - Added pacing/sleep helper and reworked `performShoot` to sequence logs and effects.
-  - Cleared selection early so range grid disappears quickly on firing.
-  - Updated panic batch processor to run asynchronously and await shot feedback when panic_fire actions happen.
-  - Adjusted AI effect to await `performShoot` so AI actions are paced.
-  - Changed remaining-units calculation to count only the current player's unacted units.
+## Movement
 
-- `client/src/components/IsoBoard.tsx`
-  - Renders hit/miss flashes (already present). No change in this patch, but effects rely on `shotFeedback` timing.
+- Up to Move steps in the four grid directions.
+- Each step's height change must be at most the unit's Jump.
+- Units can walk through allies but not enemies, and must stop on an empty tile.
 
-- `client/src/game/log.ts`
-  - Exported `addFlavorVariant` helper to register new flavor text variants.
+## Attacks and healing
 
-- `spec.md` (this file)
+- Range is counted in grid steps (Manhattan distance), from the ability's minimum to its maximum range.
+- Melee (range 1) can't reach across a height difference of more than 1.
+- **Line of sight** (damage only): a sight line runs from 1 level above the attacker's tile to 1 level above the target's. Any tile in between that is taller than the line where the line crosses it blocks the shot. On flat ground a 1-high bump doesn't block and a 2-high rock does; shooting from higher ground clears more. Units never block sight. A line that only grazes a corner is blocked only if every tile at that corner blocks.
+- **Height**: +10% damage per level the attacker stands above the target, −10% per level below, capped at ±30%.
+- **Healing** (Support's Mend) targets an ally or itself, needs no line of sight, and can't exceed max HP or target a unit at full HP.
 
-## How the Combat Log System Works (and how to extend it)
+## Facing and blocking
 
-- The `FlavorTextSystem` class stores arrays of generator functions keyed by category (e.g., `fireAt`, `hit`, `miss`, `moraleHit`).
-- Use provided helpers in `log.ts` to generate logs (e.g., `generateFireAtLog(attacker, target)`).
-- To add new variants at runtime or from a script, call:
+- Four facings. The attack's direction is judged from where the attacker stands relative to the defender's facing: front, side or rear (exact diagonals count as side).
+- A defender blocks with its Front or Side block chance; rear attacks are never blocked. A block cancels all damage.
+- All dice use a seeded generator stored in the game state, so a match replays exactly from its seed and commands.
 
-```ts
-import { addFlavorVariant } from "./game/log";
-addFlavorVariant("fireAt", (attacker, target) => `${attacker} squeezes the trigger at ${target} with deadly resolve!`);
-```
+## Units
 
-- To add an entirely new category, add the category to the `COMBAT_VARIANTS` or `MOVEMENT_VARIANTS` object in `game/log.ts` and add a generator function plus an accessor (helper) to call `flavorText.generate("yourCategory", ...)`.
+| Unit | HP | Damage | Range | Move | Jump | Recovery | Cost | Block front / side |
+|---|---:|---:|---|---:|---:|---:|---:|---|
+| Light Melee | 60 | 20 | 1 | 4 | 1 | 1 | 10 | 35 / 20 |
+| Heavy Melee | 120 | 30 | 1 | 2 | 1 | 2 | 20 | 50 / 25 |
+| Ranged | 50 | 25 | 1–4 | 3 | 1 | 2 | 15 | 20 / 10 |
+| Heavy Ranged | 60 | 45 | 2–6 | 1 | 1 | 3 | 25 | 25 / 10 |
+| Skirmisher | 40 | 15 | 1–2 | 5 | 2 | 1 | 10 | 25 / 10 |
+| Support | 50 | 10 (range 1–3); heals 30 (range 0–3) | | 3 | 1 | 2 | 20 | 20 / 10 |
 
-- Design tips for interesting logs:
-  - Add multiple variants with slightly different tones (dry, dramatic, terse) and let the system pick randomly.
-  - Include contextual data in generators (remaining ammo, morale, distance) to create dynamic lines.
-  - Keep generators small and pure — return a string only.
+Preset squads (100 points each): Balanced, Elite, Swarm, Artillery (`squad.ts`).
 
-## Known Issues and Next Tasks
+## AI
 
-- [ ] Run full lint and tests, fix any TypeScript or formatting issues.
-- [ ] Consider replacing ad-hoc sleeps with a centralized event queue for deterministic sequencing and cancellation.
-- [ ] Consider exposing a `Combat Speed` slider so users can tune the `LOG_STEP_MS` / `ACTION_DELAY_MS` without editing source.
-- [ ] Optionally allow recovered units to act immediately when they pass a panic check (current behavior marks them used).
-- [ ] Continue tuning panic recovery formula so it matches desired gameplay balance.
+Deterministic. For each ready unit it scores every move-then-act, act-then-move, move-only and turn-in-place plan with each final facing. A plan's score adds expected damage after block chance, kill value and healing. It subtracts the damage the unit could take at its final tile and facing, and adds approaching its preferred range (pressure grows as the match goes on). It never stalls.
 
-## Implementation Notes
+## Balance snapshot
 
-- The current pacing uses `sleep(ms)` in UI code; this is simple and effective for now but not ideal for testability or predictable sequencing under heavy state changes.
-- Panic processing is intentionally restricted to the active player to avoid cross-team interference and to ensure the turn sequence progresses.
+`pnpm sim` (in `client/`) plays every preset against every other on every map. Latest run (256 matches):
+- **Length:** median 67 played turns (both sides together).
+- **Draws:** 2%.
+- **Win rates:** Balanced 54%, Elite 51%, Swarm 43%, Artillery 49%.
+- **Turn order:** Blue (moves first) wins 43%.
 
----
+## Code map
 
-If you want, I can:
-- Replace the `sleep`-based pacing with an event queue, or
-- Add a UI "combat speed" control and wire it to the delays, or
-- Run lint/type-checks and fix any issues found.
-
-Tell me which, and I'll proceed.  
+- `client/src/engine/`: pure rules, no React. `applyCommand(state, command)` is the only way the game changes; commands are MOVE, ACT, END_ACTIVATION, PASS. Tests: `engine.test.ts` (`pnpm test`).
+- `client/src/ui/`: React screens (squad builder, deployment, battle) and the SVG board.
+- `archive/`: retired material (old tracker, old Python server).
