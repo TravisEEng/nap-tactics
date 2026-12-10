@@ -1,10 +1,9 @@
 // Public surface of the rules engine. UI code imports from here only.
 export * from "./types";
-export { createGame, applyAction, validateAction, type GameSetup } from "./engine";
-export { chooseAiAction } from "./ai";
-export { UNIT_DEFS, getDef, createUnit, type UnitDef, type UnitSpawn, type UnitStats } from "./unitDefs";
-export { calculateAccuracy, baseAccuracy, moraleAccuracyModifier } from "./combat";
-export { WIN_CONDITIONS, checkWinConditions, type WinCondition } from "./winConditions";
-export { rallyChance } from "./panic";
-export * from "./queries";
+export { createBattle, applyCommand, validateCommand, DEFAULT_TURN_LIMIT, type BattleSetup, type Placement } from "./engine";
+export { chooseAiPlan, planKey } from "./ai";
+export { UNIT_DEFS, UNIT_ORDER, getDef, getAbility, type UnitDef, type AbilityDef } from "./unitDefs";
+export * from "./rules";
 export * from "./grid";
+export * from "./squad";
+export * from "./maps";

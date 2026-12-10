@@ -1,104 +1,101 @@
 // Core engine types. Nothing in src/engine may import React, the DOM, timers
 // or Math.random: the engine must run unchanged on a server and replay
-// deterministically from (state, action).
+// deterministically from (initial state, seed, commands).
 
 export type Pos = { x: number; y: number };
 
 export type TeamId = "A" | "B";
 
-export type UnitType = "infantry" | "cavalry" | "artillery";
+/** Logical facing on the square grid. N = y-1, E = x+1, S = y+1, W = x-1. */
+export type Facing = "N" | "E" | "S" | "W";
 
-export type PanicState = "none" | "retreating" | "panic_fire";
+export type Terrain = "ground" | "water" | "rock";
 
-/** Actions a unit may take, granted by its UnitDef. */
-export type Ability = "move" | "shoot" | "bayonet";
+export type Tile = { height: number; terrain: Terrain };
+
+export type Board = {
+  width: number;
+  height: number;
+  /** Row-major: tiles[y * width + x]. */
+  tiles: Tile[];
+  /** Rows nearest each edge that a player may deploy into. A deploys at the top (low y). */
+  deployDepth: number;
+};
 
 export type Unit = {
   id: string;
-  /** Key into the unit catalog (UNIT_DEFS). */
+  /** Key into UNIT_DEFS. */
   defId: string;
   team: TeamId;
-  name: string;
-  type: UnitType;
   x: number;
   y: number;
   hp: number;
-  maxHp: number;
-  mp: number;
-  ammo: number;
-  morale: number;
-  meleeProwess: number;
-  panicState: PanicState;
+  facing: Facing;
+  /** Own turns this unit must still sit out. Ready when 0. */
+  recovery: number;
 };
 
-export type TurnState = {
-  currentPlayer: TeamId;
-  round: number;
-  /** Units of the current player that have acted this turn. */
-  usedUnitIds: string[];
+/** The unit currently being activated this turn, if any. */
+export type Activation = {
+  unitId: string;
+  moved: boolean;
+  acted: boolean;
 };
 
 export type GameResult = {
   winner: TeamId | null; // null = draw
-  condition: string;
+  reason: "eliminated" | "turn_limit";
 };
 
 export type GameState = {
-  boardSize: number;
+  board: Board;
   units: Unit[];
-  turn: TurnState;
+  /** Player whose turn it is. */
+  current: TeamId;
+  /** 1-based count of player turns (A's first turn = 1, B's first = 2, ...). */
+  turn: number;
+  activation: Activation | null;
   result: GameResult | null;
-  /** Seeded RNG state. A future server must strip this before sending state to clients. */
+  turnLimit: number;
+  /** Seeded RNG state. A server must strip this before sending state to clients. */
   rngState: number;
 };
 
-export type Action =
+export type Command =
   | { type: "MOVE"; unitId: string; to: Pos }
-  | { type: "SHOOT"; unitId: string; targetId: string }
-  | { type: "BAYONET"; unitId: string; targetId: string }
-  | { type: "HOLD"; unitId: string };
+  | { type: "ACT"; unitId: string; abilityId: string; target: Pos }
+  | { type: "END_ACTIVATION"; unitId: string; facing: Facing }
+  | { type: "PASS" };
+
+export type AttackDirection = "front" | "side" | "rear";
 
 /**
- * Everything that happened while resolving an action, in order. The UI plays
- * these back as animations and log lines; the engine never waits on them.
+ * Everything that happened while resolving a command, in order. The UI plays
+ * these back and writes the combat log from them; the engine never waits.
  */
 export type GameEvent =
-  | { type: "moved"; unitId: string; from: Pos; to: Pos; steps: number }
-  | { type: "held"; unitId: string }
+  | { type: "activationStarted"; unitId: string }
+  | { type: "moved"; unitId: string; path: Pos[] }
   | {
-      type: "fired";
+      type: "attacked";
       attackerId: string;
       targetId: string;
-      distance: number;
-      accuracy: number;
+      abilityId: string;
+      direction: AttackDirection;
+      heightDiff: number;
+      blockChance: number;
       roll: number;
-      hit: boolean;
-      /** True when the shot came from a panicking unit. */
-      panicked: boolean;
+      blocked: boolean;
+      damage: number;
+      hp: number;
     }
-  | { type: "damaged"; unitId: string; amount: number; hp: number }
-  | {
-      type: "moraleChanged";
-      unitId: string;
-      delta: number;
-      morale: number;
-      cause: "shot_hit" | "shot_miss" | "melee_loss" | "rally_failed";
-    }
-  | { type: "panicked"; unitId: string; panicState: Exclude<PanicState, "none"> }
-  | { type: "charged"; unitId: string; from: Pos; to: Pos }
-  | { type: "meleeStarted"; attackerId: string; defenderId: string }
-  | { type: "meleeResolved"; winnerId: string; loserId: string; damage: number }
-  | { type: "fellBack"; unitId: string; from: Pos; to: Pos }
-  | { type: "panicPhase"; team: TeamId }
-  | { type: "rallyCheck"; unitId: string; chance: number; roll: number; passed: boolean }
-  | { type: "rallied"; unitId: string; morale: number }
-  | { type: "panicRetreated"; unitId: string; from: Pos; to: Pos }
-  | { type: "cowered"; unitId: string }
-  | { type: "routed"; unitId: string }
+  | { type: "healed"; unitId: string; targetId: string; amount: number; hp: number }
   | { type: "died"; unitId: string }
-  | { type: "turnStarted"; team: TeamId; round: number }
+  | { type: "activationEnded"; unitId: string; facing: Facing; recovery: number }
+  | { type: "passed"; team: TeamId; auto: boolean }
+  | { type: "turnStarted"; team: TeamId; turn: number }
   | { type: "gameOver"; result: GameResult };
 
-export type ActionResult =
+export type CommandResult =
   | { ok: true; state: GameState; events: GameEvent[] }
   | { ok: false; reason: string };

@@ -1,0 +1,446 @@
+/* Prototype UI: readable, touch-friendly, mobile first. */
+
+* {
+  box-sizing: border-box;
+}
+
+#root {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.screen {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+h1 {
+  margin: 8px 0 0;
+  font-size: 2rem;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.muted {
+  color: #9ca3af;
+}
+
+.small {
+  font-size: 0.82rem;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #4b5563;
+  background: #374151;
+  color: #f3f4f6;
+  touch-action: manipulation;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.primary {
+  background: #facc15;
+  color: #111;
+  border-color: #facc15;
+  font-weight: 700;
+}
+
+button.ghost {
+  background: transparent;
+}
+
+button.on {
+  background: #2563eb;
+  border-color: #60a5fa;
+}
+
+button.big {
+  font-size: 1.5rem;
+  min-width: 56px;
+  min-height: 52px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.row.center {
+  justify-content: center;
+}
+
+.panel {
+  background: #1f2937;
+  border: 1px solid #374151;
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.screen-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.screen-foot {
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0;
+  background: #242424;
+}
+
+.screen-foot button {
+  width: 100%;
+}
+
+/* squad builder */
+.budget {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.budget-bar {
+  height: 10px;
+  background: #374151;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.budget-fill {
+  height: 100%;
+  background: #facc15;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.card {
+  background: #1f2937;
+  border: 1px solid #374151;
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card-head .cost {
+  margin-left: auto;
+  font-weight: 800;
+  color: #facc15;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.card-actions button {
+  min-width: 48px;
+  font-size: 1.2rem;
+}
+
+.count {
+  min-width: 20px;
+  text-align: center;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 0.85rem;
+}
+
+.token {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  font-weight: 800;
+  color: #fff;
+  border: 1.5px solid #111;
+  flex-shrink: 0;
+}
+
+.token.sm {
+  width: 24px;
+  height: 24px;
+  font-size: 0.7rem;
+}
+
+/* board */
+.board-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.board {
+  width: 100%;
+  height: auto;
+  max-height: 72vh;
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.board .tile,
+.board .unit,
+.board .facing-btn {
+  cursor: pointer;
+}
+
+.flash {
+  animation: rise 1.1s ease-out forwards;
+  pointer-events: none;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(6px);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-14px);
+    opacity: 0;
+  }
+}
+
+.notice {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #7f1d1d;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.deploy-layout,
+.battle-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 900px) {
+  .deploy-layout,
+  .battle-layout {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+  .side {
+    width: 360px;
+    flex-shrink: 0;
+  }
+}
+
+.tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip.placed {
+  opacity: 0.7;
+}
+
+/* battle */
+.turn-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-left: 5px solid;
+  background: #1f2937;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.done {
+  color: #4ade80;
+}
+
+.ready {
+  color: #4ade80;
+}
+
+.forecast {
+  background: #111827;
+  border: 1px solid #ef4444;
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dir-front {
+  color: #fca5a5;
+}
+
+.dir-side {
+  color: #fde047;
+}
+
+.dir-rear {
+  color: #4ade80;
+}
+
+.lethal {
+  color: #fde047;
+}
+
+.log {
+  background: #111827;
+  border-radius: 8px;
+  padding: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.log-turn {
+  color: #9ca3af;
+  font-weight: 700;
+}
+
+.log-hit {
+  color: #fca5a5;
+}
+
+.log-block {
+  color: #d1d5db;
+}
+
+.log-heal {
+  color: #86efac;
+}
+
+.log-kill {
+  color: #fde047;
+  font-weight: 700;
+}
+
+.debug summary,
+.rules summary {
+  cursor: pointer;
+  color: #9ca3af;
+}
+
+.debug {
+  font-size: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.result {
+  background: #1f2937;
+  border-radius: 12px;
+  padding: 20px;
+  max-width: 420px;
+  width: 100%;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.result h2 {
+  font-size: 1.8rem;
+}
+
+.result table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.result td,
+.result th {
+  padding: 4px;
+  border-bottom: 1px solid #374151;
+}
+
+.floating {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+}

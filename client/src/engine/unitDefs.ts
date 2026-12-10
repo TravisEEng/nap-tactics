@@ -1,42 +1,146 @@
-import type { Ability, TeamId, Unit, UnitType } from "./types";
+// Unit and ability catalog. Pure data: rendering, rules and AI all read from
+// here, so balancing means editing numbers in this file only.
 
-// Unit catalog. Each unit in a match is an instance of one of these defs.
-// This is the hook for the card/collection layer later: an account owns defs
-// (plus levels/upgrades) and a squad is a list of defIds.
+export type AbilityEffect = "damage" | "heal";
 
-export type UnitStats = {
-  maxHp: number;
-  mp: number;
-  ammo: number;
-  morale: number;
-  meleeProwess: number;
-  shootRange: number;
-  chargeRange: number;
+export type AbilityDef = {
+  id: string;
+  name: string;
+  effect: AbilityEffect;
+  /** Damage dealt or HP restored. */
+  power: number;
+  minRange: number;
+  range: number;
 };
 
 export type UnitDef = {
-  defId: string;
-  type: UnitType;
-  abilities: Ability[];
-  stats: UnitStats;
+  id: string;
+  name: string;
+  /** Short label drawn on the placeholder token. */
+  short: string;
+  role: string;
+  maxHp: number;
+  move: number;
+  /** Largest height difference the unit can step up or down. */
+  jump: number;
+  /** Own turns sat out after activating. */
+  recovery: number;
+  cost: number;
+  /** Block chance (0-100) against attacks from the front and from the side. Rear is always 0. */
+  blockFront: number;
+  blockSide: number;
+  abilities: AbilityDef[];
 };
 
+const strike = (power: number): AbilityDef => ({
+  id: "strike",
+  name: "Strike",
+  effect: "damage",
+  power,
+  minRange: 1,
+  range: 1,
+});
+
+const shoot = (power: number, range: number, minRange = 1): AbilityDef => ({
+  id: "shoot",
+  name: "Shoot",
+  effect: "damage",
+  power,
+  minRange,
+  range,
+});
+
 export const UNIT_DEFS: Record<string, UnitDef> = {
-  line_infantry: {
-    defId: "line_infantry",
-    type: "infantry",
-    abilities: ["move", "shoot", "bayonet"],
-    stats: {
-      maxHp: 100,
-      mp: 3,
-      ammo: 6,
-      morale: 100,
-      meleeProwess: 50,
-      shootRange: 7,
-      chargeRange: 2,
-    },
+  light_melee: {
+    id: "light_melee",
+    name: "Light Melee",
+    short: "LM",
+    role: "Mobile flanker",
+    maxHp: 60,
+    move: 4,
+    jump: 1,
+    recovery: 1,
+    cost: 10,
+    blockFront: 30,
+    blockSide: 15,
+    abilities: [strike(20)],
+  },
+  heavy_melee: {
+    id: "heavy_melee",
+    name: "Heavy Melee",
+    short: "HM",
+    role: "Durable frontline, strong block",
+    maxHp: 120,
+    move: 2,
+    jump: 1,
+    recovery: 2,
+    cost: 20,
+    blockFront: 60,
+    blockSide: 30,
+    abilities: [strike(30)],
+  },
+  ranged: {
+    id: "ranged",
+    name: "Ranged",
+    short: "R",
+    role: "Reliable ranged damage",
+    maxHp: 50,
+    move: 3,
+    jump: 1,
+    recovery: 2,
+    cost: 15,
+    blockFront: 20,
+    blockSide: 10,
+    abilities: [shoot(25, 4)],
+  },
+  heavy_ranged: {
+    id: "heavy_ranged",
+    name: "Heavy Ranged",
+    short: "HR",
+    role: "Long-range artillery, slow, can't hit adjacent",
+    maxHp: 60,
+    move: 1,
+    jump: 1,
+    recovery: 3,
+    cost: 25,
+    blockFront: 10,
+    blockSide: 5,
+    abilities: [shoot(45, 6, 2)],
+  },
+  skirmisher: {
+    id: "skirmisher",
+    name: "Skirmisher",
+    short: "S",
+    role: "Fragile, fast harasser, climbs well",
+    maxHp: 40,
+    move: 5,
+    jump: 2,
+    recovery: 1,
+    cost: 10,
+    blockFront: 25,
+    blockSide: 10,
+    abilities: [shoot(15, 2)],
+  },
+  support: {
+    id: "support",
+    name: "Support",
+    short: "+",
+    role: "Heals allies",
+    maxHp: 50,
+    move: 3,
+    jump: 1,
+    recovery: 2,
+    cost: 20,
+    blockFront: 20,
+    blockSide: 10,
+    abilities: [
+      { id: "mend", name: "Mend", effect: "heal", power: 30, minRange: 0, range: 3 },
+      shoot(10, 3),
+    ],
   },
 };
+
+export const UNIT_ORDER = Object.keys(UNIT_DEFS);
 
 export function getDef(defId: string): UnitDef {
   const def = UNIT_DEFS[defId];
@@ -44,26 +148,6 @@ export function getDef(defId: string): UnitDef {
   return def;
 }
 
-export type UnitSpawn = {
-  id: string;
-  defId: string;
-  team: TeamId;
-  name: string;
-  x: number;
-  y: number;
-};
-
-export function createUnit(spawn: UnitSpawn): Unit {
-  const { type, stats } = getDef(spawn.defId);
-  return {
-    ...spawn,
-    type,
-    hp: stats.maxHp,
-    maxHp: stats.maxHp,
-    mp: stats.mp,
-    ammo: stats.ammo,
-    morale: stats.morale,
-    meleeProwess: stats.meleeProwess,
-    panicState: "none",
-  };
+export function getAbility(defId: string, abilityId: string): AbilityDef | undefined {
+  return getDef(defId).abilities.find((a) => a.id === abilityId);
 }

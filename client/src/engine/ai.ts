@@ -1,54 +1,185 @@
-import { dist } from "./grid";
-import { actionableUnits, aliveUnits, hasAbility, reachableTiles, shootRange } from "./queries";
-import type { Action, GameState, Pos, TeamId, Unit } from "./types";
+// Basic AI: looks one activation ahead. For every ready unit it tries
+//   move → act,  act → move,  move only,  and act or turn in place,
+// with each of the four final facings, and scores the result:
+//   + expected damage (after block chance), bonus for likely kills
+//   + healing on wounded allies
+//   − expected damage enemies could deal to the unit at its final tile and facing
+//   + approaching to the unit's preferred distance, ranged units liking high ground
+// Fully deterministic (no RNG), always returns a legal plan, never stalls.
 
-// Simple ("dumb") AI: one order for one unit at a time. Deterministic, no RNG.
-// Picks the closest enemy (weighted toward shaken ones), shoots at 3 tiles or
-// less, otherwise advances, keeping loosely together with its allies. Out of
-// ammo, it closes in and uses the bayonet when adjacent.
+import { FACINGS, dist, equalsPos, facingToward, heightAt, posKey } from "./grid";
+import { attackDirection, blockChance, forecast, readyUnits, reachableTiles, targetError } from "./rules";
+import type { Command, Facing, GameState, Pos, Unit } from "./types";
+import { getDef, type AbilityDef } from "./unitDefs";
 
-const PREFERRED_SHOOT_DISTANCE = 3;
+const KILL_BONUS = 25;
+const HEAL_WEIGHT = 0.8;
+const THREAT_WEIGHT = 0.6;
+const APPROACH_WEIGHT = 2;
+const HIGH_GROUND_WEIGHT = 1.5;
+const IDLE_RECOVERY_PENALTY = 3;
+const FACE_ENEMY_BONUS = 0.5;
+/** Approach pressure grows over the match so standoffs resolve. */
+const AGGRESSION_PER_TURN = 1 / 40;
 
-export function chooseAiAction(state: GameState, team: TeamId): Action | null {
-  if (state.result || state.turn.currentPlayer !== team) return null;
-  const unit = actionableUnits(state, team)[0];
-  if (!unit) return null;
+type Plan = { score: number; commands: Command[] };
 
-  const enemies = aliveUnits(state).filter((u) => u.team !== team);
-  if (enemies.length === 0) return { type: "HOLD", unitId: unit.id };
+/** The full list of commands for the AI's turn: an activation ending in END_ACTIVATION, or PASS. */
+export function chooseAiPlan(state: GameState): Command[] {
+  if (state.result) return [];
+  let best: Plan | null = null;
+  for (const unit of readyUnits(state)) {
+    const plan = bestPlanFor(state, unit);
+    if (!best || plan.score > best.score) best = plan;
+  }
+  return best ? best.commands : [{ type: "PASS" }];
+}
 
-  const target = pickTarget(unit, enemies);
-  const d = dist(unit, target);
+function bestPlanFor(state: GameState, unit: Unit): Plan {
+  const def = getDef(unit.defId);
+  const origin: Pos = { x: unit.x, y: unit.y };
+  const destinations = [origin, ...[...reachableTiles(state, unit).values()].map((path) => path[path.length - 1])];
+  let best: Plan | null = null;
+  const consider = (score: number, commands: Command[]) => {
+    if (!best || score > best.score) best = { score, commands };
+  };
 
-  if (hasAbility(unit, "shoot") && unit.ammo > 0) {
-    if (d <= PREFERRED_SHOOT_DISTANCE && d <= shootRange(unit)) {
-      return { type: "SHOOT", unitId: unit.id, targetId: target.id };
+  for (const dest of destinations) {
+    const moved = withUnitAt(state, unit, dest);
+    const movedUnit = moved.units.find((u) => u.id === unit.id)!;
+    const moveCmd: Command[] = equalsPos(dest, origin) ? [] : [{ type: "MOVE", unitId: unit.id, to: dest }];
+    const stance = bestStance(moved, movedUnit);
+
+    // Move (or stay), then act.
+    for (const ability of def.abilities) {
+      for (const target of targetsFrom(moved, movedUnit, ability)) {
+        const value = actionValue(moved, movedUnit, ability, target);
+        consider(value + stance.value, [
+          ...moveCmd,
+          { type: "ACT", unitId: unit.id, abilityId: ability.id, target },
+          end(unit, stance.facing),
+        ]);
+      }
     }
-    const allies = aliveUnits(state).filter((u) => u.team === team && u.id !== unit.id);
-    const centroid = allies.length
-      ? {
-          x: Math.round(allies.reduce((s, a) => s + a.x, 0) / allies.length),
-          y: Math.round(allies.reduce((s, a) => s + a.y, 0) / allies.length),
-        }
-      : { x: unit.x, y: unit.y };
-    return moveToward(state, unit, (p) => dist(p, target) - 0.1 * dist(p, centroid));
+    // Move only (or just turn in place). Spending an activation without acting costs tempo.
+    consider(stance.value - def.recovery * IDLE_RECOVERY_PENALTY, [...moveCmd, end(unit, stance.facing)]);
   }
 
-  if (hasAbility(unit, "bayonet") && d === 1) {
-    return { type: "BAYONET", unitId: unit.id, targetId: target.id };
+  // Act from where it stands, then move away (hit and run).
+  for (const ability of def.abilities) {
+    for (const target of targetsFrom(state, unit, ability)) {
+      const value = actionValue(state, unit, ability, target);
+      for (const dest of destinations) {
+        if (equalsPos(dest, origin)) continue;
+        const moved = withUnitAt(state, unit, dest);
+        const stance = bestStance(moved, moved.units.find((u) => u.id === unit.id)!);
+        consider(value + stance.value, [
+          { type: "ACT", unitId: unit.id, abilityId: ability.id, target },
+          { type: "MOVE", unitId: unit.id, to: dest },
+          end(unit, stance.facing),
+        ]);
+      }
+    }
   }
-  return moveToward(state, unit, (p) => dist(p, target));
+  return best!;
 }
 
-/** Closest enemy, with low-morale targets counting as closer. */
-function pickTarget(unit: Unit, enemies: Unit[]): Unit {
-  const score = (e: Unit) => dist(unit, e) - (100 - e.morale) * 0.1;
-  return enemies.reduce((best, e) => (score(e) < score(best) ? e : best));
+function end(unit: Unit, facing: Facing): Command {
+  return { type: "END_ACTIVATION", unitId: unit.id, facing };
 }
 
-function moveToward(state: GameState, unit: Unit, score: (p: Pos) => number): Action {
-  const tiles = reachableTiles(state, unit);
-  if (tiles.length === 0) return { type: "HOLD", unitId: unit.id };
-  const best = tiles.reduce((b, p) => (score(p) < score(b) ? p : b));
-  return { type: "MOVE", unitId: unit.id, to: best };
+function withUnitAt(state: GameState, unit: Unit, p: Pos): GameState {
+  return { ...state, units: state.units.map((u) => (u.id === unit.id ? { ...u, x: p.x, y: p.y } : u)) };
+}
+
+function targetsFrom(state: GameState, unit: Unit, ability: AbilityDef): Pos[] {
+  return state.units.map((u) => ({ x: u.x, y: u.y })).filter((p) => targetError(state, unit, ability, unit, p) === null);
+}
+
+function actionValue(state: GameState, unit: Unit, ability: AbilityDef, target: Pos): number {
+  const f = forecast(state, unit, ability, unit, target);
+  if (f.effect === "heal") {
+    const ally = state.units.find((u) => equalsPos(u, target))!;
+    const urgency = 1 + (1 - ally.hp / getDef(ally.defId).maxHp);
+    return f.amount * HEAL_WEIGHT * urgency;
+  }
+  const victim = state.units.find((u) => equalsPos(u, target))!;
+  const hitChance = 1 - f.blockChance / 100;
+  const dealt = Math.min(f.amount, victim.hp);
+  return hitChance * (dealt + (f.lethal ? KILL_BONUS + getDef(victim.defId).cost : 0));
+}
+
+/** Best final facing at the unit's current tile, and the value of standing there. */
+function bestStance(state: GameState, unit: Unit): { facing: Facing; value: number } {
+  const base = approachValue(state, unit);
+  const enemies = state.units.filter((u) => u.team !== unit.team);
+  const nearest = enemies.length ? enemies.reduce((n, e) => (dist(e, unit) < dist(n, unit) ? e : n)) : null;
+  const towardNearest = nearest ? facingToward(unit, nearest) : unit.facing;
+  let best = { facing: unit.facing, value: -Infinity };
+  for (const facing of FACINGS) {
+    // Small tie-breaker: when threats are equal, look at the nearest enemy.
+    const value = base - threatPenalty(state, { ...unit, facing }) + (facing === towardNearest ? FACE_ENEMY_BONUS : 0);
+    if (value > best.value) best = { facing, value };
+  }
+  return best;
+}
+
+/**
+ * Expected damage enemies could deal to `unit` before it can act again.
+ * Only one enemy activates per turn, so while this unit recovers for R turns
+ * the opponent gets R+1 activations: count the R+1 most dangerous enemies,
+ * discounted by how long each needs to recover first.
+ */
+function threatPenalty(state: GameState, unit: Unit): number {
+  const dangers: number[] = [];
+  for (const e of state.units) {
+    if (e.team === unit.team) continue;
+    const eDef = getDef(e.defId);
+    const attack = eDef.abilities.find((a) => a.effect === "damage");
+    if (!attack) continue;
+    const d = dist(e, unit);
+    const spare = eDef.move + attack.range - d;
+    if (spare < 0) continue;
+    // With moves to spare a mobile attacker can pick the weaker side; otherwise it hits from where it stands.
+    let direction = attackDirection(unit, e);
+    if (spare >= 1 && direction === "front") direction = "side";
+    if (spare >= 2 && attack.range === 1) direction = "rear";
+    const expected = Math.min(unit.hp, attack.power * (1 - blockChance(unit, direction) / 100));
+    dangers.push(expected / (1 + e.recovery));
+  }
+  const activations = getDef(unit.defId).recovery + 1;
+  const threat = dangers
+    .sort((a, b) => b - a)
+    .slice(0, activations)
+    .reduce((sum, x) => sum + x, 0);
+  const lethalPenalty = threat >= unit.hp ? getDef(unit.defId).cost : 0;
+  return threat * THREAT_WEIGHT + lethalPenalty;
+}
+
+function approachValue(state: GameState, unit: Unit): number {
+  const def = getDef(unit.defId);
+  const enemies = state.units.filter((u) => u.team !== unit.team);
+  const allies = state.units.filter((u) => u.team === unit.team && u.id !== unit.id);
+  if (enemies.length === 0) return 0;
+  const nearest = Math.min(...enemies.map((e) => dist(e, unit)));
+  const heals = def.abilities.some((a) => a.effect === "heal");
+  const attack = def.abilities.find((a) => a.effect === "damage");
+
+  if (heals && allies.length > 0) {
+    // Stay close to the most wounded ally, a little behind the front.
+    const wounded = allies.reduce((w, a) => (a.hp / getDef(a.defId).maxHp < w.hp / getDef(w.defId).maxHp ? a : w));
+    return -dist(wounded, unit) * APPROACH_WEIGHT - Math.abs(nearest - 4);
+  }
+  const preferred = attack ? attack.range : 1;
+  const aggression = 1 + state.turn * AGGRESSION_PER_TURN;
+  let value = -Math.abs(nearest - preferred) * APPROACH_WEIGHT * aggression;
+  if (attack && attack.range > 1) value += heightAt(state.board, unit) * HIGH_GROUND_WEIGHT;
+  return value;
+}
+
+/** For tests and debugging: does this plan only contain legal commands when applied in order? */
+export function planKey(cmds: Command[]): string {
+  return cmds
+    .map((c) => (c.type === "PASS" ? "PASS" : c.type === "END_ACTIVATION" ? `END:${c.facing}` : `${c.type}:${"to" in c ? posKey(c.to) : posKey(c.target)}`))
+    .join(" ");
 }

@@ -1,124 +1,201 @@
-import { dist, equalsPos } from "./grid";
-import { runPanicPhase } from "./panic";
-import {
-  actionableUnits,
-  chargeRange,
-  chargeStep,
-  getUnit,
-  hasAbility,
-  reachableTiles,
-  shootRange,
-} from "./queries";
-import { checkWin, markUsed, melee, moveUnit, shoot, type Ctx } from "./resolve";
+import { equalsPos, posKey } from "./grid";
+import { canActivate, forecast, getUnit, reachableTiles, readyUnits, targetError, unitAt } from "./rules";
 import { createRng } from "./rng";
-import type { Action, ActionResult, GameState, TeamId } from "./types";
-import { createUnit, type UnitSpawn } from "./unitDefs";
+import type { Board, Command, CommandResult, Facing, GameEvent, GameState, TeamId, Unit } from "./types";
+import { getAbility, getDef } from "./unitDefs";
 
-export type GameSetup = {
-  boardSize: number;
-  units: UnitSpawn[];
+export type Placement = { defId: string; x: number; y: number; facing: Facing };
+
+export type BattleSetup = {
+  board: Board;
+  armies: Record<TeamId, Placement[]>;
   seed: number;
+  /** Player turns before the match is declared a draw. */
+  turnLimit?: number;
 };
 
-export function createGame(setup: GameSetup): GameState {
-  return {
-    boardSize: setup.boardSize,
-    units: setup.units.map(createUnit),
-    turn: { currentPlayer: "A", round: 1, usedUnitIds: [] },
+export const DEFAULT_TURN_LIMIT = 300;
+
+/** Build the opening battle state. Validate placements with validateDeployment first. */
+export function createBattle(setup: BattleSetup): GameState {
+  const units: Unit[] = [];
+  for (const team of ["A", "B"] as const) {
+    setup.armies[team].forEach((p, i) => {
+      units.push({
+        id: `${team}${i + 1}`,
+        defId: p.defId,
+        team,
+        x: p.x,
+        y: p.y,
+        hp: getDef(p.defId).maxHp,
+        facing: p.facing,
+        recovery: 0,
+      });
+    });
+  }
+  const state: GameState = {
+    board: setup.board,
+    units,
+    current: "A",
+    turn: 1,
+    activation: null,
     result: null,
+    turnLimit: setup.turnLimit ?? DEFAULT_TURN_LIMIT,
     rngState: setup.seed | 0,
   };
+  // An empty army loses immediately.
+  const events: GameEvent[] = [];
+  checkWin(state, events);
+  return state;
 }
 
-/** Why an action is illegal, or null if it's allowed. */
-export function validateAction(state: GameState, action: Action): string | null {
+/** Why a command is illegal right now, or null if it's allowed. */
+export function validateCommand(state: GameState, cmd: Command): string | null {
   if (state.result) return "game_over";
-  const unit = getUnit(state, action.unitId);
-  if (!unit) return "unknown_unit";
-  if (unit.hp <= 0) return "unit_dead";
-  if (unit.team !== state.turn.currentPlayer) return "not_your_turn";
-  if (state.turn.usedUnitIds.includes(unit.id)) return "already_acted";
-  if (unit.panicState !== "none") return "unit_panicking";
+  if (cmd.type === "PASS") return state.activation ? "activation_open" : null;
 
-  switch (action.type) {
-    case "HOLD":
-      return null;
+  const unit = getUnit(state, cmd.unitId);
+  if (!unit) return "unknown_unit";
+  if (unit.team !== state.current) return "not_your_turn";
+  if (state.activation && state.activation.unitId !== unit.id) return "another_unit_active";
+  if (!canActivate(state, unit)) return "recovering";
+  const act = state.activation;
+
+  switch (cmd.type) {
     case "MOVE":
-      if (!hasAbility(unit, "move")) return "cannot_move";
-      return reachableTiles(state, unit).some((p) => equalsPos(p, action.to)) ? null : "tile_unreachable";
-    case "SHOOT": {
-      if (!hasAbility(unit, "shoot")) return "cannot_shoot";
-      if (unit.ammo <= 0) return "out_of_ammo";
-      const target = getUnit(state, action.targetId);
-      if (!target || target.hp <= 0 || target.team === unit.team) return "invalid_target";
-      return dist(unit, target) <= shootRange(unit) ? null : "out_of_range";
+      if (act?.moved) return "already_moved";
+      return reachableTiles(state, unit).has(posKey(cmd.to)) ? null : "tile_unreachable";
+    case "ACT": {
+      if (act?.acted) return "already_acted";
+      const ability = getAbility(unit.defId, cmd.abilityId);
+      if (!ability) return "unknown_ability";
+      return targetError(state, unit, ability, unit, cmd.target);
     }
-    case "BAYONET": {
-      if (!hasAbility(unit, "bayonet")) return "cannot_bayonet";
-      const target = getUnit(state, action.targetId);
-      if (!target || target.hp <= 0 || target.team === unit.team) return "invalid_target";
-      if (dist(unit, target) > chargeRange(unit)) return "out_of_range";
-      return chargeStep(state, unit, target) ? null : "charge_blocked";
-    }
+    case "END_ACTIVATION":
+      return null;
   }
 }
 
 /**
  * The only way game state changes. Returns a new state plus the events that
- * happened (including any turn changes and the next player's panic phase).
- * The input state is never mutated.
+ * happened, in order. The input state is never mutated.
  */
-export function applyAction(state: GameState, action: Action): ActionResult {
-  const reason = validateAction(state, action);
+export function applyCommand(state: GameState, cmd: Command): CommandResult {
+  const reason = validateCommand(state, cmd);
   if (reason) return { ok: false, reason };
 
   const draft = structuredClone(state);
-  const ctx: Ctx = { state: draft, rng: createRng(draft), events: [] };
-  const unit = getUnit(draft, action.unitId)!;
+  const events: GameEvent[] = [];
 
-  switch (action.type) {
-    case "HOLD":
-      ctx.events.push({ type: "held", unitId: unit.id });
-      break;
+  if (cmd.type === "PASS") {
+    events.push({ type: "passed", team: draft.current, auto: false });
+    endTurn(draft, events, null);
+    return { ok: true, state: draft, events };
+  }
+
+  const unit = getUnit(draft, cmd.unitId)!;
+  if (!draft.activation) {
+    draft.activation = { unitId: unit.id, moved: false, acted: false };
+    events.push({ type: "activationStarted", unitId: unit.id });
+  }
+  const act = draft.activation;
+
+  switch (cmd.type) {
     case "MOVE": {
-      const from = moveUnit(unit, action.to);
-      ctx.events.push({ type: "moved", unitId: unit.id, from, to: action.to, steps: dist(from, action.to) });
+      const path = reachableTiles(draft, unit).get(posKey(cmd.to))!;
+      unit.x = cmd.to.x;
+      unit.y = cmd.to.y;
+      act.moved = true;
+      events.push({ type: "moved", unitId: unit.id, path });
       break;
     }
-    case "SHOOT":
-      shoot(ctx, unit, getUnit(draft, action.targetId)!);
+    case "ACT": {
+      resolveAbility(draft, events, unit, cmd.abilityId, cmd.target);
+      act.acted = true;
+      if (checkWin(draft, events)) {
+        draft.activation = null;
+        return { ok: true, state: draft, events };
+      }
       break;
-    case "BAYONET": {
-      const target = getUnit(draft, action.targetId)!;
-      melee(ctx, unit, target, chargeStep(draft, unit, target)!);
+    }
+    case "END_ACTIVATION": {
+      unit.facing = cmd.facing;
+      events.push({ type: "activationEnded", unitId: unit.id, facing: cmd.facing, recovery: getDef(unit.defId).recovery });
+      endTurn(draft, events, unit);
       break;
     }
   }
-
-  markUsed(ctx, unit.id);
-  settle(ctx);
-  return { ok: true, state: draft, events: ctx.events };
+  return { ok: true, state: draft, events };
 }
 
-// Safety cap on automatic turn changes in one settle(). Only reachable if every
-// unit on both sides is stuck panicking for many turns in a row.
-const MAX_AUTO_TURNS = 100;
+function resolveAbility(state: GameState, events: GameEvent[], unit: Unit, abilityId: string, target: { x: number; y: number }) {
+  const ability = getAbility(unit.defId, abilityId)!;
+  const victim = equalsPos(unit, target) ? unit : unitAt(state, target)!;
+  const f = forecast(state, unit, ability, unit, target);
 
-/** After an action: check for a winner, then pass the turn while the current player has nothing left to order. */
-function settle(ctx: Ctx): void {
-  if (checkWin(ctx)) return;
-  for (let i = 0; i < MAX_AUTO_TURNS; i++) {
-    if (actionableUnits(ctx.state).length > 0) return;
-    startNextTurn(ctx);
-    if (checkWin(ctx)) return;
+  if (f.effect === "heal") {
+    victim.hp += f.amount;
+    events.push({ type: "healed", unitId: unit.id, targetId: victim.id, amount: f.amount, hp: victim.hp });
+    return;
+  }
+
+  const roll = createRng(state).percent();
+  const blocked = roll < f.blockChance;
+  const damage = blocked ? 0 : f.amount;
+  victim.hp = Math.max(0, victim.hp - damage);
+  events.push({
+    type: "attacked",
+    attackerId: unit.id,
+    targetId: victim.id,
+    abilityId,
+    direction: f.direction!,
+    heightDiff: f.heightDiff,
+    blockChance: f.blockChance,
+    roll: Math.floor(roll),
+    blocked,
+    damage,
+    hp: victim.hp,
+  });
+  if (victim.hp <= 0) {
+    state.units = state.units.filter((u) => u.id !== victim.id);
+    events.push({ type: "died", unitId: victim.id });
   }
 }
 
-function startNextTurn(ctx: Ctx): void {
-  const { turn } = ctx.state;
-  const next: TeamId = turn.currentPlayer === "A" ? "B" : "A";
-  const round = next === "A" ? turn.round + 1 : turn.round;
-  ctx.state.turn = { currentPlayer: next, round, usedUnitIds: [] };
-  ctx.events.push({ type: "turnStarted", team: next, round });
-  runPanicPhase(ctx);
+/** Returns true if the match just ended. */
+function checkWin(state: GameState, events: GameEvent[]): boolean {
+  if (state.result) return true;
+  const aliveA = state.units.some((u) => u.team === "A");
+  const aliveB = state.units.some((u) => u.team === "B");
+  if (aliveA && aliveB) return false;
+  state.result = { winner: aliveA ? "A" : aliveB ? "B" : null, reason: "eliminated" };
+  events.push({ type: "gameOver", result: state.result });
+  return true;
+}
+
+/**
+ * Close the current player's turn. Recovery ticks for every other unit of
+ * that player, then the activated unit (if any) starts its full recovery.
+ * The next player's turn is passed automatically while they have no ready unit.
+ */
+function endTurn(state: GameState, events: GameEvent[], activated: Unit | null): void {
+  for (let guard = 0; guard < 1000; guard++) {
+    for (const u of state.units) {
+      if (u.team === state.current && u !== activated && u.recovery > 0) u.recovery--;
+    }
+    if (activated) activated.recovery = getDef(activated.defId).recovery;
+    activated = null;
+    state.activation = null;
+
+    if (state.turn >= state.turnLimit) {
+      state.result = { winner: null, reason: "turn_limit" };
+      events.push({ type: "gameOver", result: state.result });
+      return;
+    }
+    state.current = state.current === "A" ? "B" : "A";
+    state.turn++;
+    events.push({ type: "turnStarted", team: state.current, turn: state.turn });
+    if (readyUnits(state).length > 0) return;
+    events.push({ type: "passed", team: state.current, auto: true });
+  }
 }
